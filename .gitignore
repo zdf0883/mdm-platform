@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Builds
+backend/dist/
+web/dist/
+backend/e2e/.pgdata/
+android/**/build/
+android/.gradle/
+android/local.properties
+android/.idea/
+android/app/release/
+
+# Env / secrets
+.env
+*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+*.swp
+.vscode/

@@ -1,0 +1,284 @@
+// Prisma schema for MDM Platform
+// Datasource: PostgreSQL
+
+generator client {
+  provider      = "prisma-client-js"
+  // "native" for local dev/build host; the linux-musl-openssl target is for
+  // the Alpine-based Docker runtime (node:20-alpine + openssl 3).
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DeviceStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  LOST
+  RETIRED
+}
+
+enum KeywordSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum LogLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(64)
+  description String   @default("") @db.VarChar(255)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users           User[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(128)
+  name      String   @db.VarChar(128)
+  group     String   @default("general") @map("group") @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique @db.VarChar(64)
+  email        String    @unique @db.VarChar(128)
+  fullName     String    @default("") @map("full_name") @db.VarChar(128)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  roleId       Int       @map("role_id")
+  department   String    @default("") @db.VarChar(128)
+  phone        String    @default("") @db.VarChar(32)
+  enabled      Boolean   @default(true)
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  role          Role           @relation(fields: [roleId], references: [id])
+  devices       Device[]
+  operationLogs OperationLog[]
+
+  @@index([roleId])
+  @@map("users")
+}
+
+model Device {
+  id              Int          @id @default(autoincrement())
+  deviceUid       String       @unique @map("device_uid") @db.VarChar(128)
+  name            String       @default("") @db.VarChar(128)
+  model           String       @default("") @db.VarChar(128)
+  manufacturer    String       @default("") @db.VarChar(128)
+  osVersion       String       @default("") @map("os_version") @db.VarChar(64)
+  appVersion      String       @default("") @map("app_version") @db.VarChar(64)
+  imei            String       @default("") @db.VarChar(64)
+  serialNumber    String       @default("") @map("serial_number") @db.VarChar(128)
+  status          DeviceStatus @default(PENDING)
+  ownerUserId     Int?         @map("owner_user_id")
+  enrollmentToken String       @default("") @map("enrollment_token") @db.VarChar(128)
+  lastSeenAt      DateTime?    @map("last_seen_at")
+  lastIp          String       @default("") @map("last_ip") @db.VarChar(64)
+  batteryLevel    Int          @default(0) @map("battery_level")
+  isOnline        Boolean      @default(false) @map("is_online")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  owner          User?          @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  devicePolicies DevicePolicy[]
+  keywordHits    KeywordHit[]
+  deviceLogs     DeviceLog[]
+
+  @@index([ownerUserId])
+  @@index([status])
+  @@map("devices")
+}
+
+model Policy {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(128)
+  description String   @default("") @db.VarChar(255)
+  payload     Json     @default("{}")
+  enabled     Boolean  @default(true)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  devicePolicies DevicePolicy[]
+
+  @@map("policies")
+}
+
+model DevicePolicy {
+  deviceId Int @map("device_id")
+  policyId Int @map("policy_id")
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  policy Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, policyId])
+  @@map("device_policies")
+}
+
+model Config {
+  id          Int      @id @default(autoincrement())
+  configKey   String   @unique @map("config_key") @db.VarChar(128)
+  configValue String   @default("") @map("config_value")
+  description String   @default("") @db.VarChar(255)
+  category    String   @default("general") @db.VarChar(64)
+  enabled     Boolean  @default(true)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("configs")
+}
+
+model KeywordCategory {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(128)
+  description String   @default("") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  keywords Keyword[]
+
+  @@map("keyword_categories")
+}
+
+model Keyword {
+  id          Int             @id @default(autoincrement())
+  term        String          @db.VarChar(255)
+  categoryId  Int?            @map("category_id")
+  severity    KeywordSeverity @default(MEDIUM)
+  matchType   String          @default("CONTAINS") @map("match_type") @db.VarChar(32)
+  enabled     Boolean         @default(true)
+  description String          @default("") @db.VarChar(255)
+  version     Int             @default(1)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  category    KeywordCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  keywordHits KeywordHit[]
+
+  @@unique([term, categoryId])
+  @@index([enabled])
+  @@index([categoryId])
+  @@map("keywords")
+}
+
+model KeywordHit {
+  id           BigInt          @id @default(autoincrement())
+  keywordId    Int?            @map("keyword_id")
+  keywordTerm  String          @map("keyword_term") @db.VarChar(255)
+  deviceId     Int?            @map("device_id")
+  deviceUid    String          @default("") @map("device_uid") @db.VarChar(128)
+  sourceModule String          @default("") @map("source_module") @db.VarChar(128)
+  matchedText  String          @default("") @map("matched_text")
+  context      String          @default("")
+  severity     KeywordSeverity @default(MEDIUM)
+  occurredAt   DateTime        @default(now()) @map("occurred_at")
+  acknowledged Boolean         @default(false)
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  keyword Keyword? @relation(fields: [keywordId], references: [id], onDelete: SetNull)
+  device  Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([deviceId])
+  @@index([keywordId])
+  @@index([occurredAt])
+  @@index([severity])
+  @@map("keyword_hits")
+}
+
+model DeviceLog {
+  id         BigInt   @id @default(autoincrement())
+  deviceId   Int?     @map("device_id")
+  deviceUid  String   @default("") @map("device_uid") @db.VarChar(128)
+  level      LogLevel @default(INFO)
+  tag        String   @default("") @db.VarChar(128)
+  message    String   @default("")
+  occurredAt DateTime @default(now()) @map("occurred_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([deviceId])
+  @@index([level])
+  @@index([occurredAt])
+  @@map("device_logs")
+}
+
+model SystemLog {
+  id        BigInt   @id @default(autoincrement())
+  level     LogLevel @default(INFO)
+  source    String   @default("server") @db.VarChar(128)
+  message   String   @default("")
+  meta      Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([level])
+  @@index([createdAt])
+  @@map("system_logs")
+}
+
+model OperationLog {
+  id        BigInt   @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  username  String   @default("") @db.VarChar(64)
+  action    String   @db.VarChar(128)
+  resource  String   @default("") @db.VarChar(128)
+  detail    String   @default("")
+  ip        String   @default("") @db.VarChar(64)
+  userAgent String   @default("") @map("user_agent") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("operation_logs")
+}
+
+model AppVersion {
+  id          Int      @id @default(autoincrement())
+  versionName String   @map("version_name") @db.VarChar(32)
+  versionCode Int      @unique @map("version_code")
+  downloadUrl String   @default("") @map("download_url") @db.VarChar(512)
+  changelog   String   @default("")
+  forceUpdate Boolean  @default(false) @map("force_update")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("app_versions")
+}

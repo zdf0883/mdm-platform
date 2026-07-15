@@ -1,0 +1,66 @@
+# =====================================================================
+# MDM Platform - One-command deployment
+# Usage:  docker compose up -d --build
+# Services:
+#   db   - PostgreSQL 16 (seeded via database/init.sql on first boot)
+#   api  - Backend API (Node/Express/Prisma) on :8080
+#   web  - Web admin (nginx serving React build) on :8088
+# =====================================================================
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: mdm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mdm
+      POSTGRES_PASSWORD: mdm_password
+      POSTGRES_DB: mdm
+    ports:
+      - "5432:5432"
+    volumes:
+      - mdm_pgdata:/var/lib/postgresql/data
+      # NOTE: In the Docker path, the API container owns the schema via
+      # `prisma db push` + seed on boot, so init.sql is intentionally NOT
+      # mounted here to avoid double-provisioning. Use database/init.sql
+      # only for standalone/manual PostgreSQL setup (see docs/DEPLOYMENT.md).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mdm -d mdm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mdm-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://mdm:mdm_password@db:5432/mdm?schema=public"
+      PORT: "8080"
+      NODE_ENV: production
+      JWT_SECRET: "please-change-this-in-production-0123456789abcdef"
+      JWT_EXPIRES_IN: "12h"
+      CORS_ORIGIN: "*"
+      DEVICE_OFFLINE_THRESHOLD_SECONDS: "180"
+    ports:
+      - "8080:8080"
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: mdm-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8088:80"
+
+volumes:
+  mdm_pgdata:
